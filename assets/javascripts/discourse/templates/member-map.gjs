@@ -12,6 +12,7 @@ import MapActivityLog from "../components/map-activity-log";
       @poi={{@controller.poi}}
       @target={{@controller.target}}
       @targetLabel={{@controller.target_label}}
+      @targetAt={{@controller.target_at}}
       @members={{@controller.members}}
     />
     <MapActivityLog

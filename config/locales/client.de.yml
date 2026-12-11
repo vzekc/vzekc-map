@@ -74,6 +74,7 @@ de:
         your_location: "Dein Standort"
         distance_from: "Luftlinie von deinem Heimatstandort %{home}: %{distance}"
         no_home_location: "Trage deinen Heimatstandort auf der Karte ein, um die Entfernung zu sehen."
+        lookup_failed: "Der Ort konnte gerade nicht nachgeschlagen werden. Bitte lade die Seite später neu."
         not_found: "Der Ort wurde auf der Karte nicht gefunden."
         dismiss: "Ausblenden"
       errors:

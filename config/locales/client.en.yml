@@ -74,6 +74,7 @@ en:
         your_location: "Your location"
         distance_from: "Straight-line distance from your home location %{home}: %{distance}"
         no_home_location: "Add your home location to the map to see the distance."
+        lookup_failed: "The place could not be looked up right now. Please reload the page later."
         not_found: "The place could not be found on the map."
         dismiss: "Hide"
       errors:

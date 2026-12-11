@@ -68,6 +68,9 @@ export default class MemberMap extends Component {
   poiCluster = null;
   searchMarker = null;
   targetLayer = null;
+  // Set while a target is shown: the map then shows only the target, the
+  // members named by the members parameter and the current user
+  focused = false;
   mapClickHandler = null;
   escapeHandler = null;
   locationPickerClickOutsideHandler = null;
@@ -126,6 +129,7 @@ export default class MemberMap extends Component {
 
       await this.loadLeaflet();
       this.initializeMap(element);
+      this.focused = !!this.args.target;
       if (!this.args.target) {
         this.restoreMapPosition();
       }
@@ -197,8 +201,7 @@ export default class MemberMap extends Component {
   }
 
   /**
-   * Usernames from the members parameter; when set, the map shows only these
-   * members, each connected to the target, and no POIs
+   * Usernames from the members parameter: members shown with the target
    *
    * @returns {Array<string>|null}
    */
@@ -214,16 +217,21 @@ export default class MemberMap extends Component {
    * Shows the place named by the target parameter (e.g. "69502 Hemsbach")
    * with a marker. Lines labelled with the straight-line distance connect it
    * to the nearest home location of each member named by the members
-   * parameter, or else to the current user's nearest home location.
+   * parameter and of the current user.
    */
   async showTarget() {
     const L = window.L;
     const query = this.args.target;
     const label = this.args.targetLabel || query;
 
-    const place = await this.geocodePlace(query);
-    if (!place) {
-      this.targetInfo = { label, notFound: true };
+    const place = this.parseTargetAt() || (await this.geocodePlace(query));
+    if (!place || place.failed) {
+      this.targetInfo = {
+        label,
+        notFound: !place,
+        lookupFailed: !!place?.failed,
+      };
+      this.unfocus();
       return;
     }
 
@@ -231,28 +239,33 @@ export default class MemberMap extends Component {
     this.targetLayer = L.layerGroup().addTo(this.map);
     this.addLabelMarker(targetLatLng, query, MARKER_COLORS.target);
 
-    const ends = this.memberUsernames
-      ? this.memberUsernames.map((username) => ({
-          username,
-          markerLabel: `@${username}`,
-          color: MARKER_COLORS.member,
-          location: this.nearestLocation(
-            this.locations.find(
-              (loc) => loc.user.username.toLowerCase() === username.toLowerCase()
-            )?.coordinates,
-            targetLatLng
-          ),
-        }))
-      : [
-          {
+    const memberEnds = (this.memberUsernames || []).map((username) => ({
+      username,
+      markerLabel: `@${username}`,
+      color: MARKER_COLORS.member,
+      location: this.nearestLocation(
+        this.locations.find(
+          (loc) => loc.user.username.toLowerCase() === username.toLowerCase()
+        )?.coordinates,
+        targetLatLng
+      ),
+    }));
+    const ownIsMember = memberEnds.some(
+      (end) =>
+        end.username.toLowerCase() === this.currentUser?.username?.toLowerCase()
+    );
+    const ownEnd =
+      this.currentUser && !ownIsMember
+        ? {
             markerLabel: i18n("vzekc_map.target.your_location"),
             color: MARKER_COLORS.home,
             location: this.nearestLocation(
               this.currentUserLocations,
               targetLatLng
             ),
-          },
-        ];
+          }
+        : null;
+    const ends = ownEnd ? [...memberEnds, ownEnd] : memberEnds;
 
     const bounds = [targetLatLng];
     ends.forEach((end) => {
@@ -277,19 +290,16 @@ export default class MemberMap extends Component {
         .addTo(this.targetLayer);
     });
 
-    if (this.memberUsernames) {
-      this.targetInfo = {
-        label,
-        members: ends.map(({ username, distance }) => ({ username, distance })),
-      };
-    } else {
-      const [own] = ends;
-      this.targetInfo = {
-        label,
-        distance: own.distance,
-        homeName: own.location && this.getLocationDisplayName(own.location),
-      };
-    }
+    this.targetInfo = {
+      label,
+      members: memberEnds.length
+        ? memberEnds.map(({ username, distance }) => ({ username, distance }))
+        : null,
+      ownDistance: ownEnd?.distance,
+      ownHomeName:
+        ownEnd?.location && this.getLocationDisplayName(ownEnd.location),
+      ownMissing: !!ownEnd && !ownEnd.location,
+    };
 
     if (bounds.length > 1) {
       // The extra top padding keeps markers clear of the toolbar
@@ -346,6 +356,23 @@ export default class MemberMap extends Component {
     });
   }
 
+  /**
+   * Position from the target_at parameter ("lat,lng"), given when the linking
+   * page already knows where the target is
+   *
+   * @returns {{lat: number, lng: number}|null}
+   */
+  parseTargetAt() {
+    const [lat, lng] = (this.args.targetAt || "").split(",").map(parseFloat);
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  }
+
+  /**
+   * Looks up a place with Nominatim
+   *
+   * @returns {Promise<{lat: number, lng: number}|{failed: true}|null>} null
+   *   when the place is unknown, { failed: true } when Nominatim cannot be reached
+   */
   async geocodePlace(query) {
     const url = new URL("https://nominatim.openstreetmap.org/search");
     url.searchParams.set("q", query);
@@ -360,15 +387,27 @@ export default class MemberMap extends Component {
         headers: { "Accept-Language": "de,en" },
       });
       if (!response.ok) {
-        return null;
+        return { failed: true };
       }
       const [item] = await response.json();
       return item
         ? { lat: parseFloat(item.lat), lng: parseFloat(item.lon) }
         : null;
     } catch {
-      return null;
+      return { failed: true };
     }
+  }
+
+  /**
+   * Shows all members and POIs again
+   */
+  unfocus() {
+    if (!this.focused) {
+      return;
+    }
+    this.focused = false;
+    this.rebuildMarkers();
+    this.loadPois();
   }
 
   @action
@@ -378,6 +417,7 @@ export default class MemberMap extends Component {
       this.map.removeLayer(this.targetLayer);
     }
     this.targetLayer = null;
+    this.unfocus();
   }
 
   @action
@@ -944,7 +984,7 @@ export default class MemberMap extends Component {
 
   // POI loading and display
   async loadPois() {
-    if (!this.poiEnabled || this.memberUsernames) return;
+    if (!this.poiEnabled || this.focused) return;
 
     try {
       const result = await ajax("/vzekc-map/pois.json");
@@ -1414,8 +1454,8 @@ ${t("warning")}
   }
 
   addMarkers() {
-    // With a members filter, showTarget draws the listed members itself
-    if (this.memberUsernames) {
+    // While focused on a target, showTarget draws the relevant members itself
+    if (this.focused) {
       return;
     }
     const L = window.L;
@@ -1487,27 +1527,32 @@ ${t("warning")}
             <span class="member-map-target-label">{{this.targetInfo.label}}</span>
             {{#if this.targetInfo.notFound}}
               <span>{{i18n "vzekc_map.target.not_found"}}</span>
-            {{else if this.targetInfo.members}}
-              <ul class="member-map-target-members">
-                {{#each this.targetInfo.members as |member|}}
-                  <li>
-                    <a href={{getURL (concat "/u/" member.username)}}>@{{member.username}}</a>:
-                    {{#if member.distance}}
-                      {{member.distance}}
-                    {{else}}
-                      {{i18n "vzekc_map.target.member_without_location"}}
-                    {{/if}}
-                  </li>
-                {{/each}}
-              </ul>
-            {{else if this.targetInfo.distance}}
-              <span>{{i18n
-                  "vzekc_map.target.distance_from"
-                  distance=this.targetInfo.distance
-                  home=this.targetInfo.homeName
-                }}</span>
+            {{else if this.targetInfo.lookupFailed}}
+              <span>{{i18n "vzekc_map.target.lookup_failed"}}</span>
             {{else}}
-              <span>{{i18n "vzekc_map.target.no_home_location"}}</span>
+              {{#if this.targetInfo.ownDistance}}
+                <span>{{i18n
+                    "vzekc_map.target.distance_from"
+                    distance=this.targetInfo.ownDistance
+                    home=this.targetInfo.ownHomeName
+                  }}</span>
+              {{else if this.targetInfo.ownMissing}}
+                <span>{{i18n "vzekc_map.target.no_home_location"}}</span>
+              {{/if}}
+              {{#if this.targetInfo.members}}
+                <ul class="member-map-target-members">
+                  {{#each this.targetInfo.members as |member|}}
+                    <li>
+                      <a href={{getURL (concat "/u/" member.username)}}>@{{member.username}}</a>:
+                      {{#if member.distance}}
+                        {{member.distance}}
+                      {{else}}
+                        {{i18n "vzekc_map.target.member_without_location"}}
+                      {{/if}}
+                    </li>
+                  {{/each}}
+                </ul>
+              {{/if}}
             {{/if}}
           </div>
           <button
