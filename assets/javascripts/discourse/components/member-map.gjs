@@ -1,7 +1,7 @@
 import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { action } from "@ember/object";
-import { fn } from "@ember/helper";
+import { concat, fn } from "@ember/helper";
 import { on } from "@ember/modifier";
 import didInsert from "@ember/render-modifiers/modifiers/did-insert";
 import didUpdate from "@ember/render-modifiers/modifiers/did-update";
@@ -197,9 +197,24 @@ export default class MemberMap extends Component {
   }
 
   /**
+   * Usernames from the members parameter; when set, the map shows only these
+   * members, each connected to the target, and no POIs
+   *
+   * @returns {Array<string>|null}
+   */
+  get memberUsernames() {
+    const names = (this.args.members || "")
+      .split(",")
+      .map((name) => name.trim())
+      .filter(Boolean);
+    return names.length ? names : null;
+  }
+
+  /**
    * Shows the place named by the target parameter (e.g. "69502 Hemsbach")
-   * with a marker, and connects it to the current user's nearest home
-   * location with a line labelled with the straight-line distance.
+   * with a marker. Lines labelled with the straight-line distance connect it
+   * to the nearest home location of each member named by the members
+   * parameter, or else to the current user's nearest home location.
    */
   async showTarget() {
     const L = window.L;
@@ -214,78 +229,103 @@ export default class MemberMap extends Component {
 
     const targetLatLng = L.latLng(place.lat, place.lng);
     this.targetLayer = L.layerGroup().addTo(this.map);
+    this.addLabelMarker(targetLatLng, query, MARKER_COLORS.target);
 
-    const color = MARKER_COLORS.target;
+    const ends = this.memberUsernames
+      ? this.memberUsernames.map((username) => ({
+          username,
+          markerLabel: `@${username}`,
+          color: MARKER_COLORS.member,
+          location: this.nearestLocation(
+            this.locations.find(
+              (loc) => loc.user.username.toLowerCase() === username.toLowerCase()
+            )?.coordinates,
+            targetLatLng
+          ),
+        }))
+      : [
+          {
+            markerLabel: i18n("vzekc_map.target.your_location"),
+            color: MARKER_COLORS.home,
+            location: this.nearestLocation(
+              this.currentUserLocations,
+              targetLatLng
+            ),
+          },
+        ];
+
+    const bounds = [targetLatLng];
+    ends.forEach((end) => {
+      if (!end.location) {
+        return;
+      }
+      const endLatLng = L.latLng(end.location.lat, end.location.lng);
+      end.distance = this.formatDistance(endLatLng.distanceTo(targetLatLng));
+      bounds.push(endLatLng);
+      this.addLabelMarker(endLatLng, end.markerLabel, end.color);
+      L.polyline([endLatLng, targetLatLng], {
+        color: MARKER_COLORS.target,
+        weight: 3,
+        dashArray: "8 8",
+        interactive: false,
+      })
+        .bindTooltip(end.distance, {
+          permanent: true,
+          direction: "center",
+          className: "member-map-distance-tooltip",
+        })
+        .addTo(this.targetLayer);
+    });
+
+    if (this.memberUsernames) {
+      this.targetInfo = {
+        label,
+        members: ends.map(({ username, distance }) => ({ username, distance })),
+      };
+    } else {
+      const [own] = ends;
+      this.targetInfo = {
+        label,
+        distance: own.distance,
+        homeName: own.location && this.getLocationDisplayName(own.location),
+      };
+    }
+
+    if (bounds.length > 1) {
+      // The extra top padding keeps markers clear of the toolbar
+      this.map.fitBounds(L.latLngBounds(bounds), {
+        paddingTopLeft: [80, 130],
+        paddingBottomRight: [80, 60],
+        maxZoom: 13,
+      });
+    } else {
+      this.map.setView(targetLatLng, 11);
+    }
+  }
+
+  addLabelMarker(latLng, text, color) {
+    const L = window.L;
     const markerIcon = L.divIcon({
       className: "member-map-marker member-map-target-marker",
       html: `
         <div class="member-map-marker-label" style="background-color: ${color}">
-          ${this.escapeHtml(query)}
+          ${this.escapeHtml(text)}
           <span class="member-map-marker-arrow" style="border-top-color: ${color}"></span>
         </div>
       `,
       iconSize: null,
       iconAnchor: [0, 0],
     });
-    L.marker(targetLatLng, { icon: markerIcon, zIndexOffset: 1000 }).addTo(
+    L.marker(latLng, { icon: markerIcon, zIndexOffset: 1000 }).addTo(
       this.targetLayer
     );
-
-    const home = this.nearestOwnLocation(targetLatLng);
-    if (!home) {
-      this.targetInfo = { label };
-      this.map.setView(targetLatLng, 11);
-      return;
-    }
-
-    const homeLatLng = L.latLng(home.lat, home.lng);
-    const homeColor = MARKER_COLORS.home;
-    const homeIcon = L.divIcon({
-      className: "member-map-marker member-map-target-marker",
-      html: `
-        <div class="member-map-marker-label" style="background-color: ${homeColor}">
-          ${this.escapeHtml(i18n("vzekc_map.target.your_location"))}
-          <span class="member-map-marker-arrow" style="border-top-color: ${homeColor}"></span>
-        </div>
-      `,
-      iconSize: null,
-      iconAnchor: [0, 0],
-    });
-    L.marker(homeLatLng, { icon: homeIcon, zIndexOffset: 1000 }).addTo(
-      this.targetLayer
-    );
-
-    const distance = this.formatDistance(homeLatLng.distanceTo(targetLatLng));
-
-    L.polyline([homeLatLng, targetLatLng], {
-      color,
-      weight: 3,
-      dashArray: "8 8",
-      interactive: false,
-    })
-      .bindTooltip(distance, {
-        permanent: true,
-        direction: "center",
-        className: "member-map-distance-tooltip",
-      })
-      .addTo(this.targetLayer);
-
-    this.targetInfo = {
-      label,
-      distance,
-      homeName: this.getLocationDisplayName(home),
-    };
-    this.map.fitBounds(L.latLngBounds([homeLatLng, targetLatLng]), {
-      padding: [80, 80],
-      maxZoom: 13,
-    });
   }
 
-  nearestOwnLocation(targetLatLng) {
+  nearestLocation(locations, targetLatLng) {
     const L = window.L;
     let nearest = null;
     let nearestDistance = Infinity;
-    this.currentUserLocations.forEach((location) => {
+    (locations || []).forEach((location) => {
       const distance = targetLatLng.distanceTo(
         L.latLng(location.lat, location.lng)
       );
@@ -904,7 +944,7 @@ export default class MemberMap extends Component {
 
   // POI loading and display
   async loadPois() {
-    if (!this.poiEnabled) return;
+    if (!this.poiEnabled || this.memberUsernames) return;
 
     try {
       const result = await ajax("/vzekc-map/pois.json");
@@ -1374,6 +1414,10 @@ ${t("warning")}
   }
 
   addMarkers() {
+    // With a members filter, showTarget draws the listed members itself
+    if (this.memberUsernames) {
+      return;
+    }
     const L = window.L;
     const markerColor = MARKER_COLORS.member;
     const currentUserId = this.currentUser?.id;
@@ -1443,6 +1487,19 @@ ${t("warning")}
             <span class="member-map-target-label">{{this.targetInfo.label}}</span>
             {{#if this.targetInfo.notFound}}
               <span>{{i18n "vzekc_map.target.not_found"}}</span>
+            {{else if this.targetInfo.members}}
+              <ul class="member-map-target-members">
+                {{#each this.targetInfo.members as |member|}}
+                  <li>
+                    <a href={{getURL (concat "/u/" member.username)}}>@{{member.username}}</a>:
+                    {{#if member.distance}}
+                      {{member.distance}}
+                    {{else}}
+                      {{i18n "vzekc_map.target.member_without_location"}}
+                    {{/if}}
+                  </li>
+                {{/each}}
+              </ul>
             {{else if this.targetInfo.distance}}
               <span>{{i18n
                   "vzekc_map.target.distance_from"

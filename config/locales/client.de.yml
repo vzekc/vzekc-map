@@ -70,6 +70,7 @@ de:
         openstreetmap: "OpenStreetMap"
       target:
         distance_km: "%{distance} km"
+        member_without_location: "kein Heimatstandort auf der Karte"
         your_location: "Dein Standort"
         distance_from: "Luftlinie von deinem Heimatstandort %{home}: %{distance}"
         no_home_location: "Trage deinen Heimatstandort auf der Karte ein, um die Entfernung zu sehen."
