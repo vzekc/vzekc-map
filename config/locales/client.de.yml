@@ -68,6 +68,13 @@ de:
         google_maps: "Google Maps"
         apple_maps: "Apple Maps"
         openstreetmap: "OpenStreetMap"
+      target:
+        distance_km: "%{distance} km"
+        your_location: "Dein Standort"
+        distance_from: "Luftlinie von deinem Heimatstandort %{home}: %{distance}"
+        no_home_location: "Trage deinen Heimatstandort auf der Karte ein, um die Entfernung zu sehen."
+        not_found: "Der Ort wurde auf der Karte nicht gefunden."
+        dismiss: "Ausblenden"
       errors:
         members_only: "Diese Seite ist nur für Vereinsmitglieder zugänglich."
         load_failed: "Fehler beim Laden der Kartendaten"

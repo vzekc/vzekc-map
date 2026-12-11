@@ -68,6 +68,13 @@ en:
         google_maps: "Google Maps"
         apple_maps: "Apple Maps"
         openstreetmap: "OpenStreetMap"
+      target:
+        distance_km: "%{distance} km"
+        your_location: "Your location"
+        distance_from: "Straight-line distance from your home location %{home}: %{distance}"
+        no_home_location: "Add your home location to the map to see the distance."
+        not_found: "The place could not be found on the map."
+        dismiss: "Hide"
       errors:
         members_only: "This page is only accessible to association members."
         load_failed: "Failed to load map data"

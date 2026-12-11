@@ -643,6 +643,45 @@
     }
   }
 
+  .member-map-target-info {
+    display: flex;
+    align-items: center;
+    gap: 0.75em;
+    margin-bottom: 0.75em;
+    padding: 0.6em 0.9em;
+    border-left: 4px solid #e76f51;
+    border-radius: 4px;
+    background: var(--primary-very-low);
+
+    > .d-icon {
+      color: #e76f51;
+      flex-shrink: 0;
+    }
+
+    .member-map-target-text {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .member-map-target-label {
+      font-weight: 600;
+    }
+
+    .member-map-target-close {
+      background: none;
+      border: none;
+      color: var(--primary-medium);
+      cursor: pointer;
+      padding: 0.25em;
+
+      &:hover {
+        color: var(--primary);
+      }
+    }
+  }
+
   .member-map-canvas {
     width: 100%;
     height: calc(100vh - 200px);
@@ -1010,5 +1049,21 @@
       height: 0.85em;
       opacity: 0.7;
     }
+  }
+}
+
+// Distance label on the line between home location and target
+.leaflet-tooltip.member-map-distance-tooltip {
+  padding: 2px 8px;
+  border: none;
+  border-radius: 4px;
+  background: #e76f51;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 2px 4px rgb(0 0 0 / 30%);
+
+  &::before {
+    display: none;
   }
 }

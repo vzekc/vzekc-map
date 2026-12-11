@@ -33,6 +33,8 @@ const MAP_STATE_KEY = "vzekc-map-state";
 const MARKER_COLORS = {
   member: "#2a9d8f", // teal for members
   poi: "#8338ec",    // purple for POIs
+  target: "#e76f51", // orange for a place shown via the target parameter
+  home: "#264653", // dark blue for the own location next to a target
 };
 
 export default class MemberMap extends Component {
@@ -59,11 +61,13 @@ export default class MemberMap extends Component {
   @tracked showAddMenu = false;
   @tracked addingPoi = false;
   @tracked showHelpOverlay = false;
+  @tracked targetInfo = null;
 
   map = null;
   markerCluster = null;
   poiCluster = null;
   searchMarker = null;
+  targetLayer = null;
   mapClickHandler = null;
   escapeHandler = null;
   locationPickerClickOutsideHandler = null;
@@ -122,8 +126,13 @@ export default class MemberMap extends Component {
 
       await this.loadLeaflet();
       this.initializeMap(element);
-      this.restoreMapPosition();
+      if (!this.args.target) {
+        this.restoreMapPosition();
+      }
       this.addMarkers();
+      if (this.args.target) {
+        await this.showTarget();
+      }
       await this.loadPois();
       this.setupMapStateTracking();
 
@@ -185,6 +194,150 @@ export default class MemberMap extends Component {
     if (this.map && this.args.poi) {
       this.applyPoiParam();
     }
+  }
+
+  /**
+   * Shows the place named by the target parameter (e.g. "69502 Hemsbach")
+   * with a marker, and connects it to the current user's nearest home
+   * location with a line labelled with the straight-line distance.
+   */
+  async showTarget() {
+    const L = window.L;
+    const query = this.args.target;
+    const label = this.args.targetLabel || query;
+
+    const place = await this.geocodePlace(query);
+    if (!place) {
+      this.targetInfo = { label, notFound: true };
+      return;
+    }
+
+    const targetLatLng = L.latLng(place.lat, place.lng);
+    this.targetLayer = L.layerGroup().addTo(this.map);
+
+    const color = MARKER_COLORS.target;
+    const markerIcon = L.divIcon({
+      className: "member-map-marker member-map-target-marker",
+      html: `
+        <div class="member-map-marker-label" style="background-color: ${color}">
+          ${this.escapeHtml(query)}
+          <span class="member-map-marker-arrow" style="border-top-color: ${color}"></span>
+        </div>
+      `,
+      iconSize: null,
+      iconAnchor: [0, 0],
+    });
+    L.marker(targetLatLng, { icon: markerIcon, zIndexOffset: 1000 }).addTo(
+      this.targetLayer
+    );
+
+    const home = this.nearestOwnLocation(targetLatLng);
+    if (!home) {
+      this.targetInfo = { label };
+      this.map.setView(targetLatLng, 11);
+      return;
+    }
+
+    const homeLatLng = L.latLng(home.lat, home.lng);
+    const homeColor = MARKER_COLORS.home;
+    const homeIcon = L.divIcon({
+      className: "member-map-marker member-map-target-marker",
+      html: `
+        <div class="member-map-marker-label" style="background-color: ${homeColor}">
+          ${this.escapeHtml(i18n("vzekc_map.target.your_location"))}
+          <span class="member-map-marker-arrow" style="border-top-color: ${homeColor}"></span>
+        </div>
+      `,
+      iconSize: null,
+      iconAnchor: [0, 0],
+    });
+    L.marker(homeLatLng, { icon: homeIcon, zIndexOffset: 1000 }).addTo(
+      this.targetLayer
+    );
+
+    const distance = this.formatDistance(homeLatLng.distanceTo(targetLatLng));
+
+    L.polyline([homeLatLng, targetLatLng], {
+      color,
+      weight: 3,
+      dashArray: "8 8",
+      interactive: false,
+    })
+      .bindTooltip(distance, {
+        permanent: true,
+        direction: "center",
+        className: "member-map-distance-tooltip",
+      })
+      .addTo(this.targetLayer);
+
+    this.targetInfo = {
+      label,
+      distance,
+      homeName: this.getLocationDisplayName(home),
+    };
+    this.map.fitBounds(L.latLngBounds([homeLatLng, targetLatLng]), {
+      padding: [80, 80],
+      maxZoom: 13,
+    });
+  }
+
+  nearestOwnLocation(targetLatLng) {
+    const L = window.L;
+    let nearest = null;
+    let nearestDistance = Infinity;
+    this.currentUserLocations.forEach((location) => {
+      const distance = targetLatLng.distanceTo(
+        L.latLng(location.lat, location.lng)
+      );
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = location;
+      }
+    });
+    return nearest;
+  }
+
+  formatDistance(meters) {
+    const km = meters / 1000;
+    return i18n("vzekc_map.target.distance_km", {
+      distance: km.toLocaleString(undefined, {
+        maximumFractionDigits: km < 10 ? 1 : 0,
+      }),
+    });
+  }
+
+  async geocodePlace(query) {
+    const url = new URL("https://nominatim.openstreetmap.org/search");
+    url.searchParams.set("q", query);
+    url.searchParams.set("format", "json");
+    url.searchParams.set("limit", "1");
+    // Bias towards Germany/Europe
+    url.searchParams.set("viewbox", "-10,35,30,60");
+    url.searchParams.set("bounded", "0");
+
+    try {
+      const response = await fetch(url, {
+        headers: { "Accept-Language": "de,en" },
+      });
+      if (!response.ok) {
+        return null;
+      }
+      const [item] = await response.json();
+      return item
+        ? { lat: parseFloat(item.lat), lng: parseFloat(item.lon) }
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  @action
+  dismissTargetInfo() {
+    this.targetInfo = null;
+    if (this.targetLayer && this.map) {
+      this.map.removeLayer(this.targetLayer);
+    }
+    this.targetLayer = null;
   }
 
   @action
@@ -1283,6 +1436,34 @@ ${t("warning")}
 
   <template>
     <div class="member-map-container {{if this.isAddingLocation 'adding-mode'}}">
+      {{#if this.targetInfo}}
+        <div class="member-map-target-info">
+          {{icon "location-dot"}}
+          <div class="member-map-target-text">
+            <span class="member-map-target-label">{{this.targetInfo.label}}</span>
+            {{#if this.targetInfo.notFound}}
+              <span>{{i18n "vzekc_map.target.not_found"}}</span>
+            {{else if this.targetInfo.distance}}
+              <span>{{i18n
+                  "vzekc_map.target.distance_from"
+                  distance=this.targetInfo.distance
+                  home=this.targetInfo.homeName
+                }}</span>
+            {{else}}
+              <span>{{i18n "vzekc_map.target.no_home_location"}}</span>
+            {{/if}}
+          </div>
+          <button
+            type="button"
+            class="member-map-target-close"
+            title={{i18n "vzekc_map.target.dismiss"}}
+            {{on "click" this.dismissTargetInfo}}
+          >
+            {{icon "xmark"}}
+          </button>
+        </div>
+      {{/if}}
+
       {{#if this.loading}}
         <div class="member-map-loading">
           {{icon "spinner" class="spinner"}}

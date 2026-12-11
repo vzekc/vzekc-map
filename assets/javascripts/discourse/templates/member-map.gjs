@@ -7,7 +7,12 @@ import MapActivityLog from "../components/map-activity-log";
     <div class="member-map-header">
       <h1>{{i18n "vzekc_map.title"}}</h1>
     </div>
-    <MemberMap @locations={{@model.locations}} @poi={{@controller.poi}} />
+    <MemberMap
+      @locations={{@model.locations}}
+      @poi={{@controller.poi}}
+      @target={{@controller.target}}
+      @targetLabel={{@controller.target_label}}
+    />
     <MapActivityLog
       @userChanges={{@model.user_changes}}
       @poiChanges={{@model.poi_changes}}
