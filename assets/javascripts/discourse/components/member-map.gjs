@@ -68,6 +68,7 @@ export default class MemberMap extends Component {
   poiCluster = null;
   searchMarker = null;
   targetLayer = null;
+  targetLatLng = null;
   // Set while a target is shown: the map then shows only the target, the
   // members named by the members parameter and the current user
   focused = false;
@@ -235,7 +236,24 @@ export default class MemberMap extends Component {
       return;
     }
 
-    const targetLatLng = L.latLng(place.lat, place.lng);
+    this.targetLatLng = L.latLng(place.lat, place.lng);
+    this.drawTarget();
+  }
+
+  /**
+   * Draws the target, the relevant members' and the current user's markers
+   * with their distance lines, and fits the map to them. Runs again when the
+   * current user adds or deletes a location.
+   */
+  drawTarget() {
+    const L = window.L;
+    const query = this.args.target;
+    const label = this.args.targetLabel || query;
+    const targetLatLng = this.targetLatLng;
+
+    if (this.targetLayer) {
+      this.map.removeLayer(this.targetLayer);
+    }
     this.targetLayer = L.layerGroup().addTo(this.map);
     this.addLabelMarker(targetLatLng, query, MARKER_COLORS.target);
 
@@ -417,6 +435,7 @@ export default class MemberMap extends Component {
       this.map.removeLayer(this.targetLayer);
     }
     this.targetLayer = null;
+    this.targetLatLng = null;
     this.unfocus();
   }
 
@@ -1327,6 +1346,10 @@ ${t("warning")}
 
   rebuildMarkers() {
     if (!this.markerCluster) {
+      return;
+    }
+    if (this.focused && this.targetLatLng) {
+      this.drawTarget();
       return;
     }
     this.markerCluster.clearLayers();
