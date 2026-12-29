@@ -10,7 +10,7 @@ import MapActivityLog from "../components/map-activity-log";
     <MemberMap
       @locations={{@model.locations}}
       @poi={{@controller.poi}}
-      @target={{@controller.target}}
+      @target={{@controller.targetPlace}}
       @targetLabel={{@controller.target_label}}
       @targetAt={{@controller.target_at}}
       @members={{@controller.members}}
