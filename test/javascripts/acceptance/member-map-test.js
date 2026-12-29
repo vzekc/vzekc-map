@@ -2,6 +2,7 @@ import { visit } from "@ember/test-helpers";
 import { test } from "qunit";
 import sinon from "sinon";
 import { acceptance } from "discourse/tests/helpers/qunit-helpers";
+import { i18n } from "discourse-i18n";
 
 const POI = {
   topic_id: 42,
@@ -100,6 +101,16 @@ acceptance("Member map", function (needs) {
     assert.dom(".member-map-page").exists();
     assert.dom(".member-map-target-info").doesNotExist();
     assert.true(this.fetch.notCalled, "no place is looked up");
+    assert.strictEqual(poiMarkers(this).length, 1);
+  });
+
+  test("an unknown target is reported and every POI is shown once", async function (assert) {
+    await visit("/member-map?target=Nirgendwo");
+
+    assert.dom(".member-map-target-info").includesText("Nirgendwo");
+    assert
+      .dom(".member-map-target-info")
+      .includesText(i18n("vzekc_map.target.not_found"));
     assert.strictEqual(poiMarkers(this).length, 1);
   });
 

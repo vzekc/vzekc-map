@@ -1016,7 +1016,10 @@ export default class MemberMap extends Component {
   }
 
   addPoiMarkers() {
-    if (!this.poiCluster || !this.pois.length) return;
+    if (!this.poiCluster) return;
+
+    this.poiCluster.clearLayers();
+    if (!this.pois.length) return;
 
     const L = window.L;
     const poiColor = MARKER_COLORS.poi;
